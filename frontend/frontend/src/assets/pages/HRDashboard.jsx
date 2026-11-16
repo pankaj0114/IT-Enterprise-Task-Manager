@@ -359,21 +359,16 @@ function RegisteredUsers() {
           <table className="w-full min-w-212.5 text-sm">
             <thead className="bg-slate-50 text-left text-slate-600">
               <tr>
-                {[
-                  'Name',
-                  'Email',
-                  'Role',
-                  'Date of Joining',
-                  'Reset Password',
-                  'Action',
-                ].map((heading) => (
-                  <th
-                    key={heading}
-                    className="whitespace-nowrap px-4 py-3 font-semibold"
-                  >
-                    {heading}
-                  </th>
-                ))}
+                {['Name', 'Email', 'Role', 'Date of Joining', 'Action'].map(
+                  (heading) => (
+                    <th
+                      key={heading}
+                      className="whitespace-nowrap px-4 py-3 font-semibold"
+                    >
+                      {heading}
+                    </th>
+                  ),
+                )}
               </tr>
             </thead>
 
@@ -459,17 +454,6 @@ function RegisteredUsers() {
                       )}
                     </td>
 
-                    {/* Reset Password */}
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenResetPassword(user)}
-                        className="whitespace-nowrap rounded-lg border border-amber-300 px-3 py-1.5 font-medium text-amber-700 transition hover:bg-amber-50"
-                      >
-                        Reset Password
-                      </button>
-                    </td>
-
                     {/* Actions */}
                     <td className="whitespace-nowrap px-4 py-3">
                       {isEditing ? (
@@ -531,52 +515,6 @@ function RegisteredUsers() {
           </table>
         </div>
       </div>
-
-      {/* Reset Password Form */}
-      {resetUser.id && (
-        <form
-          onSubmit={handleResetPassword}
-          className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-end"
-        >
-          <div className="min-w-0 flex-1">
-            <label className="mb-1.5 block text-sm font-medium text-slate-700">
-              New password
-            </label>
-
-            <input
-              type="password"
-              minLength={8}
-              required
-              value={resetUser.value}
-              onChange={(e) =>
-                setResetUser((previous) => ({
-                  ...previous,
-                  value: e.target.value,
-                }))
-              }
-              placeholder="Enter new password (minimum 8 characters)"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
-
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700"
-            >
-              Reset Password
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setResetUser({ id: '', value: '' })}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100"
-            >
-              Cancel
-            </button>
-          </div>
-        </form>
-      )}
     </section>
   );
 }
