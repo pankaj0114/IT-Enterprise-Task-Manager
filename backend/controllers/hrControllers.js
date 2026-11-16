@@ -53,53 +53,74 @@ export const getHRUsers = async (req, res) => {
 
 export const updateHRUser = async (req, res) => {
   try {
-    const { userId } = req.params,
-      { name, email } = req.body;
-    if (!validId(userId))
-      return res
-        .status(400)
-        .json({ success: false, message: 'Invalid user ID.' });
-    const user = await User.findById(userId);
-    if (!user)
-      return res
-        .status(404)
-        .json({ success: false, message: 'User not found.' });
-    if (!['employee', 'hr_manager'].includes(user.role))
-      return res
-        .status(403)
-        .json({ success: false, message: 'HR cannot edit this account.' });
-    if (
-      email &&
-      email.toLowerCase() !== user.email.toLowerCase() &&
-      (await User.exists({
-        email: email.toLowerCase(),
-        _id: { $ne: user._id },
-      }))
-    )
-      return res
-        .status(409)
-        .json({ success: false, message: 'Email already exists.' });
-    if (name !== undefined) user.name = name.trim();
-    if (email !== undefined) user.email = email.trim().toLowerCase();
-    await user.save();
-    await notifyAdmins(
-      'HR edited user details',
-      `HR updated details for ${user.name} (${user.email}).`,
-      { userId: user._id, changedBy: actor(req) },
-    );
-    res.json({
-      success: true,
-      message: 'User updated; admin notified.',
-      user: {
-        _id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
+    // Read the ID from the route parameter
+    const userId = String(req.params.userId || req.params.id || '').trim();
+
+    console.log('HR UPDATE USER DEBUG:', {
+      params: req.params,
+      receivedId: userId,
+      length: userId.length,
     });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({ success: false, message: 'Failed to update user.' });
+
+    if (!/^[a-fA-F0-9]{24}$/.test(userId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid MongoDB user ID.',
+        receivedId: userId,
+      });
+    }
+
+    const { name, email, dateOfJoining } = req.body;
+
+    if (!name || !email || !dateOfJoining) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name, email and date of joining are required.',
+      });
+    }
+
+    const existingUser = await User.findOne({
+      email: email.trim().toLowerCase(),
+      _id: { $ne: userId },
+    });
+
+    if (existingUser) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email is already registered.',
+      });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      userId,
+      {
+        name: name.trim(),
+        email: email.trim().toLowerCase(),
+        dateOfJoining,
+      },
+      { new: true, runValidators: true },
+    ).select('-password');
+
+    if (!updatedUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'User not found.',
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'User updated successfully.',
+      user: updatedUser,
+    });
+  } catch (error) {
+    console.error('UPDATE HR USER BACKEND ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to update user.',
+      error: error.message,
+    });
   }
 };
 

@@ -85,89 +85,30 @@ const HRAssignedTasks = () => {
       },
     }));
   };
+
   const fetchTasks = async () => {
-    console.log('========== FETCH ASSIGNED TASKS ==========');
-
-    setLoadingTasks(true);
-
     try {
-      const token = localStorage.getItem('accessToken');
-
-      console.log('Token exists:', !!token);
+      setLoadingTasks(true);
+      setError('');
 
       const response = await axios.get(
-        `${API_BASE}/api/hr-manager/tasks/assigned`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
+        `${API_BASE}/api/hr/tasks/assigned`,
+        authConfig(),
       );
 
-      console.log('API RESPONSE:', response.data);
+      const allTasks = normalizeArray(response.data, ['tasks']);
 
-      const allTasks = normalizeArray(response.data, [
-        'tasks',
-        'assignedTasks',
-        'data',
-      ]);
-
-      console.log('ALL TASKS:', allTasks);
-
-      const currentUser = JSON.parse(localStorage.getItem('user') || 'null');
-
-      console.log('CURRENT USER:', currentUser);
-
-      const hrId = currentUser?._id || currentUser?.id;
-
-      console.log('HR ID:', hrId);
-
-      if (!hrId) {
-        // The dedicated /tasks/assigned endpoint is HR-scoped by auth middleware.
-        // If user details are not stored locally, trust that endpoint's result.
-        setTasks(allTasks);
-        return;
-      }
-
-      const assignedEmployeeTasks = allTasks.filter((task) => {
-        const assignedById =
-          task.assignedBy && typeof task.assignedBy === 'object'
-            ? task.assignedBy._id || task.assignedBy.id
-            : task.assignedBy;
-
-        const assignedToId =
-          task.assignedTo && typeof task.assignedTo === 'object'
-            ? task.assignedTo._id || task.assignedTo.id
-            : task.assignedTo;
-
-        console.log('TASK CHECK:', {
-          title: task.title,
-          assignedById,
-          assignedToId,
-          hrId,
-        });
-
-        return (
-          String(assignedById) === String(hrId) &&
-          assignedToId &&
-          String(assignedToId) !== String(hrId)
-        );
-      });
-
-      console.log('✅ TASKS ASSIGNED BY THIS HR:', assignedEmployeeTasks);
-
-      setTasks(assignedEmployeeTasks);
+      setTasks(allTasks);
     } catch (error) {
-      console.error('❌ FETCH TASKS ERROR:', error);
-
-      console.error('STATUS:', error.response?.status);
-
-      console.error('DATA:', error.response?.data);
+      console.error(
+        'FETCH HR ASSIGNED TASKS ERROR:',
+        error.response?.data || error.message,
+      );
 
       setTasks([]);
+
       setError(
-        error.response?.data?.message ||
-          'Failed to load assigned tasks. Check the HR task API route.',
+        error.response?.data?.message || 'Failed to load assigned tasks.',
       );
     } finally {
       setLoadingTasks(false);
@@ -176,45 +117,39 @@ const HRAssignedTasks = () => {
 
   const fetchEmployees = async () => {
     try {
-      const token = getToken();
-
-      const response = await axios.get(`${API_BASE}/api/users/employees`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      const response = await axios.get(
+        `${API_BASE}/api/hr/employees`,
+        authConfig(),
+      );
 
       setEmployees(normalizeArray(response.data, ['employees', 'users']));
-    } catch (err) {
+    } catch (error) {
       console.error(
-        'FETCH EMPLOYEES ERROR:',
-        err.response?.data || err.message,
+        'FETCH HR EMPLOYEES ERROR:',
+        error.response?.data || error.message,
       );
+
+      setEmployees([]);
     }
   };
 
   const fetchClients = async () => {
     try {
-      const token = getToken();
+      const response = await axios.get(
+        `${API_BASE}/api/hr/clients`,
+        authConfig(),
+      );
 
-      if (!token) {
-        setError('Authentication token not found.');
-        return;
-      }
+      setClients(normalizeArray(response.data, ['clients']));
+    } catch (error) {
+      console.error(
+        'FETCH HR CLIENTS ERROR:',
+        error.response?.data || error.message,
+      );
 
-      const response = await axios.get(`${API_BASE}/api/hr-manager/clients`, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
+      setClients([]);
 
-      console.log('CLIENTS:', response.data);
-
-      setClients(normalizeArray(response.data, ['clients']) || []);
-    } catch (err) {
-      console.error('FETCH CLIENTS ERROR:', err.response?.data || err.message);
-
-      setError(err.response?.data?.message || 'Failed to load clients');
+      setError(error.response?.data?.message || 'Failed to load clients.');
     }
   };
 
@@ -256,7 +191,7 @@ const HRAssignedTasks = () => {
       }
 
       const response = await axios.post(
-        `${API_BASE}/api/hr-manager/tasks/assigned`,
+        `${API_BASE}/api/hr/tasks/assigned`,
         {
           title: title.trim(),
           dueDate,

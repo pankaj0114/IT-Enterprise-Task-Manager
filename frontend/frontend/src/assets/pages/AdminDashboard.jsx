@@ -1046,7 +1046,7 @@ const AdminDashboard = () => {
     }
 
     if (selectedEmployees.length === 0) {
-      setClientError('Please select at least one employee.');
+      setClientError('Please select at least one employee or HR manager.');
       return;
     }
 
@@ -2500,7 +2500,7 @@ const AdminDashboard = () => {
                   Assign Client
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  Assign one client to one or multiple employees.
+                  Assign one client to employees, HR managers, or both.
                 </p>
               </div>
 
@@ -2544,52 +2544,67 @@ const AdminDashboard = () => {
 
                 <div>
                   <label className="mb-2 block text-sm font-semibold text-slate-700">
-                    Assign To Employee(s)
+                    Assign To Employee(s) / HR Manager(s)
                   </label>
                   <div className="max-h-60 overflow-y-auto rounded-lg border border-slate-300 bg-white p-2">
-                    {employees.length === 0 ? (
+                    {employees.length === 0 && hrManagers.length === 0 ? (
                       <p className="px-3 py-3 text-sm text-slate-500">
-                        No employees available.
+                        No employees or HR managers available.
                       </p>
                     ) : (
-                      employees.map((employee) => {
-                        const employeeId = String(employee._id);
+                      [...employees, ...hrManagers].map((assignee) => {
+                        const assigneeId = String(assignee._id);
+                        const isHrManager =
+                          assignee.role === 'hr_manager' ||
+                          hrManagers.some(
+                            (manager) => String(manager._id) === assigneeId,
+                          );
                         const isChecked =
-                          selectedEmployees.includes(employeeId);
+                          selectedEmployees.includes(assigneeId);
 
                         return (
                           <label
-                            key={employee._id}
+                            key={assigneeId}
                             className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-3 transition ${isChecked ? 'bg-blue-50' : 'hover:bg-slate-50'}`}
                           >
                             <input
                               type="checkbox"
-                              value={employeeId}
+                              value={assigneeId}
                               checked={isChecked}
                               onChange={(e) => {
                                 if (e.target.checked) {
-                                  setSelectedEmployees((prev) => [
-                                    ...prev,
-                                    employeeId,
-                                  ]);
+                                  setSelectedEmployees((previous) =>
+                                    previous.includes(assigneeId)
+                                      ? previous
+                                      : [...previous, assigneeId],
+                                  );
                                 } else {
-                                  setSelectedEmployees((prev) =>
-                                    prev.filter((id) => id !== employeeId),
+                                  setSelectedEmployees((previous) =>
+                                    previous.filter((id) => id !== assigneeId),
                                   );
                                 }
                               }}
                               className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                             />
-                            <div className="min-w-0">
+                            <div className="min-w-0 flex-1">
                               <p className="text-sm font-medium text-slate-700">
-                                {employee.name}
+                                {assignee.name}
                               </p>
                               <p className="text-xs text-slate-400">
-                                {employee.email}
+                                {assignee.email}
                               </p>
                             </div>
+                            <span
+                              className={`rounded-full px-2 py-1 text-[10px] font-semibold ${
+                                isHrManager
+                                  ? 'bg-violet-100 text-violet-700'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {isHrManager ? 'HR Manager' : 'Employee'}
+                            </span>
                             {isChecked && (
-                              <span className="ml-auto text-xs font-semibold text-blue-600">
+                              <span className="text-xs font-semibold text-blue-600">
                                 Selected
                               </span>
                             )}
@@ -2599,7 +2614,7 @@ const AdminDashboard = () => {
                     )}
                   </div>
                   <p className="mt-2 text-xs text-slate-500">
-                    {selectedEmployees.length} employee
+                    {selectedEmployees.length} user
                     {selectedEmployees.length !== 1 ? 's' : ''} selected
                   </p>
                 </div>
@@ -2624,7 +2639,7 @@ const AdminDashboard = () => {
                     All Clients
                   </h2>
                   <p className="mt-1 text-sm text-slate-500">
-                    View clients and their employee assignments.
+                    View clients and their employee / HR manager assignments.
                   </p>
                 </div>
                 <span className="w-fit rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-600">
@@ -2682,14 +2697,29 @@ const AdminDashboard = () => {
                             {Array.isArray(client.assignedTo) &&
                             client.assignedTo.length > 0 ? (
                               <div className="flex max-w-md flex-wrap gap-1.5">
-                                {client.assignedTo.map((employee) => (
-                                  <span
-                                    key={employee._id}
-                                    className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700"
-                                  >
-                                    {employee.name || 'Unknown'}
-                                  </span>
-                                ))}
+                                {client.assignedTo.map((assignee) => {
+                                  const isHrManager =
+                                    assignee.role === 'hr_manager' ||
+                                    hrManagers.some(
+                                      (manager) =>
+                                        String(manager._id) ===
+                                        String(assignee._id || assignee),
+                                    );
+
+                                  return (
+                                    <span
+                                      key={assignee._id || assignee}
+                                      className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                                        isHrManager
+                                          ? 'bg-violet-50 text-violet-700'
+                                          : 'bg-blue-50 text-blue-700'
+                                      }`}
+                                    >
+                                      {assignee.name || 'Assigned user'}
+                                      {isHrManager ? ' · HR Manager' : ''}
+                                    </span>
+                                  );
+                                })}
                               </div>
                             ) : (
                               <span className="text-slate-400">Unassigned</span>

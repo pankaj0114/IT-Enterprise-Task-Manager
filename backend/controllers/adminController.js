@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import User from '../models/User.js';
 import Client from '../models/Client.js';
 import Task from '../models/Task.js';
+import mongoose from 'mongoose';
 
 export const registerEmployee = async (req, res) => {
   try {
@@ -108,7 +109,7 @@ export const createClient = async (req, res) => {
       name: name.trim(),
       email: normalizedEmail,
       company: company.trim(),
-      assignedTo: null,
+      assignedTo: [],
     });
 
     await client.save();
@@ -125,6 +126,7 @@ export const createClient = async (req, res) => {
     });
   }
 };
+
 export const assignClientToEmployees = async (req, res) => {
   try {
     const { clientId, employeeIds } = req.body;
@@ -134,56 +136,99 @@ export const assignClientToEmployees = async (req, res) => {
       employeeIds,
     });
 
-    if (!clientId) {
+    // Validate client ID
+    if (!clientId || !mongoose.Types.ObjectId.isValid(clientId)) {
       return res.status(400).json({
-        message: 'Client is required.',
+        success: false,
+        message: 'A valid client ID is required.',
       });
     }
 
+    // Validate selected users
     if (!Array.isArray(employeeIds) || employeeIds.length === 0) {
       return res.status(400).json({
-        message: 'At least one employee must be selected.',
+        success: false,
+        message: 'Select at least one Employee or HR Manager.',
       });
     }
 
-    // Verify that all selected IDs belong to employees
-    const employees = await User.find({
-      _id: { $in: employeeIds },
-      role: 'employee',
-    }).select('_id name email');
+    // Validate all user IDs
+    const invalidIds = employeeIds.filter(
+      (id) => !mongoose.Types.ObjectId.isValid(id),
+    );
 
-    if (employees.length !== employeeIds.length) {
+    if (invalidIds.length > 0) {
       return res.status(400).json({
-        message: 'One or more selected employees are invalid.',
+        success: false,
+        message: 'One or more selected user IDs are invalid.',
+        invalidIds,
       });
     }
 
+    // Remove duplicate IDs
+    const uniqueUserIds = [...new Set(employeeIds.map((id) => String(id)))];
+
+    // Find selected Employees AND HR Managers
+    const validUsers = await User.find({
+      _id: { $in: uniqueUserIds },
+      role: { $in: ['employee', 'hr_manager'] },
+    }).select('_id name email role');
+
+    // Verify that every selected ID belongs to an allowed role
+    if (validUsers.length !== uniqueUserIds.length) {
+      const validIds = new Set(validUsers.map((user) => String(user._id)));
+
+      const rejectedIds = uniqueUserIds.filter((id) => !validIds.has(id));
+
+      return res.status(400).json({
+        success: false,
+        message:
+          'One or more selected users are invalid. Only Employees and HR Managers can be assigned clients.',
+        rejectedIds,
+      });
+    }
+
+    // Find client
     const client = await Client.findById(clientId);
 
     if (!client) {
       return res.status(404).json({
+        success: false,
         message: 'Client not found.',
       });
     }
 
-    // Replace current assignment with the selected employees
-    client.assignedTo = employeeIds;
+    // Assign client to selected Employees and HR Managers
+    // This replaces the previous assignment.
+    client.assignedTo = validUsers.map((user) => user._id);
 
     await client.save();
 
+    // Return updated client with assigned user details
     const updatedClient = await Client.findById(client._id).populate(
       'assignedTo',
-      'name email',
+      'name email role',
     );
 
+    // Emit dashboard update if Socket.IO is configured
+    const io = req.app.get('io');
+
+    if (io) {
+      io.emit('dashboardUpdated', {
+        section: 'clients',
+      });
+    }
+
     return res.status(200).json({
-      // message: 'Client assigned successfully.',
+      success: true,
+      message: 'Client assigned successfully.',
       client: updatedClient,
     });
   } catch (error) {
     console.error('Assign client error:', error);
 
     return res.status(500).json({
+      success: false,
       message: 'Failed to assign client.',
       error: error.message,
     });
@@ -193,7 +238,7 @@ export const assignClientToEmployees = async (req, res) => {
 export const getAdminClients = async (req, res) => {
   try {
     const clients = await Client.find()
-      .populate('assignedTo', 'name email')
+      .populate('assignedTo', 'name email role')
       .sort({ createdAt: -1 });
 
     return res.status(200).json(clients);

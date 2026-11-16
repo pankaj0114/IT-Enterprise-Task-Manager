@@ -339,7 +339,7 @@ export default function AssignExistingClient() {
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-sm">
+          <table className="w-full min-w-190 border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-slate-700">
                 <th className="px-5 py-4 text-left font-medium">Client</th>
