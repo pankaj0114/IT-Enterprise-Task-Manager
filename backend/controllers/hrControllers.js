@@ -9,33 +9,38 @@ import WfhRequest from '../models/WfhRequest.js';
 import Notification from '../models/Notification.js';
 
 const actor = (req) => req.user.id || req.user._id;
+
+const userRole = (req) => String(req.user?.role || '').toLowerCase();
+
+const isAdmin = (req) => ['admin', 'super_admin'].includes(userRole(req));
 const validId = (id) => mongoose.Types.ObjectId.isValid(id);
 const populateTasks = [
   { path: 'assignedBy', select: 'name email role' },
   { path: 'assignedTo', select: 'name email role' },
   { path: 'client', select: 'name companyName clientName' },
 ];
-async function notify(
-  user,
-  title,
-  message,
-  type = 'hr_activity',
-  metadata = {},
-) {
-  if (user)
-    await Notification.create({
-      user,
-      title,
-      message,
-      type,
-      metadata,
-      read: false,
-    });
+
+async function notify(recipient, sender, message, type = 'system') {
+  if (!recipient || !sender) {
+    throw new Error('Notification recipient and sender are required.');
+  }
+
+  return Notification.create({
+    recipient,
+    sender,
+    message,
+    type,
+    isRead: false,
+  });
 }
-async function notifyAdmins(title, message, metadata = {}) {
-  const admins = await User.find({ role: 'admin' }).select('_id');
+
+async function notifyAdmins(sender, title, message, type = 'hr_activity') {
+  const admins = await User.find({
+    role: { $in: ['admin', 'Admin'] },
+  }).select('_id');
+
   await Promise.all(
-    admins.map((a) => notify(a._id, title, message, 'hr_activity', metadata)),
+    admins.map((admin) => notify(admin._id, sender, message, type)),
   );
 }
 
@@ -150,9 +155,10 @@ export const resetHRUserPassword = async (req, res) => {
     user.password = await bcrypt.hash(password, 12);
     await user.save();
     await notifyAdmins(
+      actor(req),
       'Employee password reset by HR',
       `HR reset the password for ${user.name} (${user.email}).`,
-      { userId: user._id, changedBy: actor(req) },
+      'hr_activity',
     );
     res.json({ success: true, message: 'Password reset; admin notified.' });
   } catch (e) {
@@ -429,142 +435,264 @@ export const getHREmployeeAttendance = async (req, res) => {
 
 export const getHRLeaveRequests = async (req, res) => {
   try {
-    res.json({
+    // Admin can see all leave requests.
+    // HR can see employee leave requests only.
+    const employeeFilter = isAdmin(req)
+      ? {}
+      : {
+          employee: {
+            $in: await User.find({ role: 'employee' }).distinct('_id'),
+          },
+        };
+
+    const requests = await LeaveRequest.find(employeeFilter)
+      .populate('employee', 'name email role')
+      .populate('reviewedBy', 'name email role')
+      .sort({ createdAt: -1 });
+
+    return res.json({
       success: true,
-      requests: await LeaveRequest.find({})
-        .populate('employee', 'name email')
-        .populate('reviewedBy', 'name email')
-        .sort({ createdAt: -1 }),
+      requests,
     });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({
+  } catch (error) {
+    console.error('GET HR LEAVE REQUESTS ERROR:', error);
+
+    return res.status(500).json({
       success: false,
-      message: 'Failed to load leave requests; check LeaveRequest schema.',
+      message: 'Failed to load leave requests.',
     });
   }
 };
+
 export const reviewHRLeaveRequest = async (req, res) => {
   try {
-    const { requestId } = req.params,
-      { action, comment = '' } = req.body;
-    if (!['approve', 'reject'].includes(action))
-      return res
-        .status(400)
-        .json({ success: false, message: 'Action must be approve or reject.' });
+    const { requestId } = req.params;
+    const { action, comment = '' } = req.body;
+
+    if (!validId(requestId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid leave request ID.',
+      });
+    }
+
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Action must be approve or reject.',
+      });
+    }
+
     const request = await LeaveRequest.findById(requestId).populate(
       'employee',
-      'name email',
+      'name email role',
     );
-    if (!request)
-      return res
-        .status(404)
-        .json({ success: false, message: 'Leave request not found.' });
-    if (request.status !== 'PENDING')
-      return res
-        .status(409)
-        .json({ success: false, message: 'Request already reviewed.' });
-    request.status = action === 'approve' ? 'APPROVED' : 'REJECTED';
-    request.reviewedBy = actor(req);
+
+    if (!request) {
+      return res.status(404).json({
+        success: false,
+        message: 'Leave request not found.',
+      });
+    }
+
+    // Only admin can approve or reject HR users' leave requests.
+    if (
+      !isAdmin(req) &&
+      String(request.employee?.role || '').toLowerCase() !== 'employee'
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only an admin can review HR leave requests.',
+      });
+    }
+
+    if (request.status !== 'PENDING') {
+      return res.status(409).json({
+        success: false,
+        message: 'Request already reviewed.',
+      });
+    }
+
+    const hrManagerId = actor(req);
+
+    const status = action === 'approve' ? 'APPROVED' : 'REJECTED';
+
+    const word = action === 'approve' ? 'approved' : 'rejected';
+
+    request.status = status;
+    request.reviewedBy = hrManagerId;
     request.reviewedAt = new Date();
     request.adminComment = comment;
+
     await request.save();
-    const employee = request.employee?._id || request.employee,
-      word = action === 'approve' ? 'accepted' : 'rejected';
-    await Promise.all([
-      notify(
-        employee,
-        'Leave request decision',
-        `Your leave request was ${word} by HR.`,
-        'leave_decision',
-        { requestId },
-      ),
-      notifyAdmins(
-        'HR reviewed leave request',
-        `HR ${word} a leave request for ${request.employee?.name || 'an employee'}.`,
-        { requestId, action },
-      ),
-    ]);
-    res.json({
+
+    const employeeId = request.employee._id;
+    const employeeName = request.employee.name || 'Employee';
+
+    // Notify employee and admins
+    try {
+      await Promise.all([
+        notify(
+          employeeId,
+          hrManagerId,
+          `Your leave request from ${request.startDate} to ${request.endDate} was ${word} by HR.`,
+          'leave_decision',
+        ),
+
+        notifyAdmins(
+          hrManagerId,
+          'Leave request reviewed by HR',
+          `HR ${word} the leave request of ${employeeName} (${request.startDate} to ${request.endDate}).`,
+          'leave_decision',
+        ),
+      ]);
+    } catch (notificationError) {
+      console.error('LEAVE NOTIFICATION ERROR:', notificationError);
+    }
+
+    return res.json({
       success: true,
-      message: `Leave request ${word}; employee and admin notified.`,
+      message: `Leave request ${word} successfully.`,
       request,
     });
-  } catch (e) {
-    console.error(e);
-    res
-      .status(500)
-      .json({ success: false, message: 'Failed to review leave request.' });
+  } catch (error) {
+    console.error('HR LEAVE REVIEW ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to review leave request.',
+    });
   }
 };
+
 export const getHRWfhRequests = async (req, res) => {
   try {
-    res.json({
+    // Admin can see all WFH requests.
+    // HR can see employee WFH requests only.
+    const employeeFilter = isAdmin(req)
+      ? {}
+      : {
+          employee: {
+            $in: await User.find({ role: 'employee' }).distinct('_id'),
+          },
+        };
+
+    const requests = await WfhRequest.find(employeeFilter)
+      .populate('employee', 'name email role')
+      .populate('reviewedBy', 'name email role')
+      .sort({ createdAt: -1 });
+
+    return res.json({
       success: true,
-      requests: await WfhRequest.find({})
-        .populate('employee', 'name email')
-        .populate('reviewedBy', 'name email')
-        .sort({ createdAt: -1 }),
+      requests,
     });
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({
+  } catch (error) {
+    console.error('GET HR WFH REQUESTS ERROR:', error);
+
+    return res.status(500).json({
       success: false,
-      message: 'Failed to load WFH requests; check WfhRequest schema.',
+      message: 'Failed to load WFH requests.',
     });
   }
 };
+
 export const reviewHRWfhRequest = async (req, res) => {
   try {
-    const { requestId } = req.params,
-      { action, comment = '' } = req.body;
-    if (!['approve', 'reject'].includes(action))
-      return res
-        .status(400)
-        .json({ success: false, message: 'Action must be approve or reject.' });
+    const { requestId } = req.params;
+    const { action, comment = '' } = req.body;
+
+    if (!validId(requestId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid WFH request ID.',
+      });
+    }
+
+    if (!['approve', 'reject'].includes(action)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Action must be approve or reject.',
+      });
+    }
+
     const request = await WfhRequest.findById(requestId).populate(
       'employee',
-      'name email',
+      'name email role',
     );
-    if (!request)
-      return res
-        .status(404)
-        .json({ success: false, message: 'WFH request not found.' });
-    if (request.status !== 'PENDING')
-      return res
-        .status(409)
-        .json({ success: false, message: 'Request already reviewed.' });
-    request.status = action === 'approve' ? 'APPROVED' : 'REJECTED';
-    request.reviewedBy = actor(req);
+
+    if (!request) {
+      return res.status(404).json({
+        success: false,
+        message: 'WFH request not found.',
+      });
+    }
+    // Only admin can approve or reject HR users' WFH requests.
+    if (
+      !isAdmin(req) &&
+      String(request.employee?.role || '').toLowerCase() !== 'employee'
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: 'Only an admin can review HR WFH requests.',
+      });
+    }
+
+    if (request.status !== 'PENDING') {
+      return res.status(409).json({
+        success: false,
+        message: 'Request already reviewed.',
+      });
+    }
+
+    const hrManagerId = actor(req);
+
+    const status = action === 'approve' ? 'APPROVED' : 'REJECTED';
+
+    const word = action === 'approve' ? 'approved' : 'rejected';
+
+    request.status = status;
+    request.reviewedBy = hrManagerId;
     request.reviewedAt = new Date();
-    request.reviewComment = comment;
+    request.adminComment = comment;
+
     await request.save();
-    const employee = request.employee?._id || request.employee,
-      word = action === 'approve' ? 'accepted' : 'rejected';
-    await Promise.all([
-      notify(
-        employee,
-        'WFH request decision',
-        `Your WFH request was ${word} by HR.`,
-        'wfh_decision',
-        { requestId },
-      ),
-      notifyAdmins(
-        'HR reviewed WFH request',
-        `HR ${word} a WFH request for ${request.employee?.name || 'an employee'}.`,
-        { requestId, action },
-      ),
-    ]);
-    res.json({
+
+    const employeeId = request.employee._id;
+    const employeeName = request.employee.name || 'Employee';
+
+    // Notify employee and admins
+    try {
+      await Promise.all([
+        notify(
+          employeeId,
+          hrManagerId,
+          `Your WFH request from ${request.startDate} to ${request.endDate} was ${word} by HR.`,
+          'wfh_decision',
+        ),
+
+        notifyAdmins(
+          hrManagerId,
+          'WFH request reviewed by HR',
+          `HR ${word} the WFH request of ${employeeName} (${request.startDate} to ${request.endDate}).`,
+          'wfh_decision',
+        ),
+      ]);
+    } catch (notificationError) {
+      console.error('WFH NOTIFICATION ERROR:', notificationError);
+    }
+
+    return res.json({
       success: true,
-      message: `WFH request ${word}; employee and admin notified.`,
+      message: `WFH request ${word} successfully.`,
       request,
     });
-  } catch (e) {
-    console.error(e);
-    res
-      .status(500)
-      .json({ success: false, message: 'Failed to review WFH request.' });
+  } catch (error) {
+    console.error('HR WFH REVIEW ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to review WFH request.',
+    });
   }
 };
 
@@ -590,21 +718,120 @@ export const getHREmployees = async (req, res) => {
     });
   }
 };
-export const getHRNotifications = async (req, res) => {
+
+export const getEmployeePerformance = async (req, res) => {
   try {
-    res.json({
-      success: true,
-      notifications: await Notification.find({ user: actor(req) })
-        .sort({ createdAt: -1 })
-        .limit(100),
+    // Read selected month from frontend: YYYY-MM
+    const { month } = req.query;
+
+    if (!month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid month in YYYY-MM format.',
+      });
+    }
+
+    const [year, monthNumber] = month.split('-').map(Number);
+
+    // Start and end of the selected month (UTC)
+    const startDate = new Date(Date.UTC(year, monthNumber - 1, 1));
+    const endDate = new Date(Date.UTC(year, monthNumber, 1));
+
+    // Get all registered employees
+    const employees = await User.find({
+      role: { $regex: /^employee$/i },
+    }).select('_id name email role');
+
+    const employeeIds = employees.map((employee) => employee._id);
+
+    // Get tasks created during the selected month
+    const tasks = await Task.find({
+      assignedTo: { $in: employeeIds },
+      createdAt: {
+        $gte: startDate,
+        $lt: endDate,
+      },
+    }).select('assignedTo status totalHours totalMinutes createdAt');
+
+    // Prepare employee performance data
+    const performance = employees.map((employee) => {
+      const employeeTasks = tasks.filter(
+        (task) => String(task.assignedTo) === String(employee._id),
+      );
+
+      const completedTasks = employeeTasks.filter(
+        (task) => String(task.status).toLowerCase() === 'completed',
+      );
+
+      const pendingTasks = employeeTasks.length - completedTasks.length;
+
+      // Calculate total time spent on completed tasks
+      const totalTimeMinutes = completedTasks.reduce((total, task) => {
+        const hours = Number(task.totalHours) || 0;
+        const minutes = Number(task.totalMinutes) || 0;
+
+        return total + hours * 60 + minutes;
+      }, 0);
+
+      // Average time per completed task
+      const avgTimeMinutes =
+        completedTasks.length > 0
+          ? Math.round(totalTimeMinutes / completedTasks.length)
+          : 0;
+
+      // Completion percentage
+      const performancePercent =
+        employeeTasks.length > 0
+          ? Math.round((completedTasks.length / employeeTasks.length) * 100)
+          : 0;
+
+      return {
+        employeeId: employee._id,
+        name: employee.name,
+        email: employee.email,
+
+        totalTasks: employeeTasks.length,
+        completed: completedTasks.length,
+        pending: pendingTasks,
+
+        totalTimeMinutes,
+        avgTimeMinutes,
+        performancePercent,
+      };
     });
-  } catch (e) {
-    console.error(e);
-    res
-      .status(500)
-      .json({ success: false, message: 'Failed to load notifications.' });
+
+    // Summary cards
+    const summary = {
+      totalEmployees: employees.length,
+
+      completedTasks: performance.reduce(
+        (total, employee) => total + employee.completed,
+        0,
+      ),
+
+      totalTimeMinutes: performance.reduce(
+        (total, employee) => total + employee.totalTimeMinutes,
+        0,
+      ),
+    };
+
+    return res.status(200).json({
+      success: true,
+      month,
+      summary,
+      performance,
+    });
+  } catch (error) {
+    console.error('EMPLOYEE PERFORMANCE ERROR:', error);
+
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to fetch employee performance.',
+      error: error.message,
+    });
   }
 };
+
 export const getHREmployeePerformance = async (req, res) => {
   try {
     const employees = await User.find({ role: 'employee' }).select(

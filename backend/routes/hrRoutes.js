@@ -16,10 +16,11 @@ import {
   reviewHRLeaveRequest,
   getHRWfhRequests,
   reviewHRWfhRequest,
-  getHRNotifications,
-  getHREmployeePerformance,
   getHREmployees,
+  getEmployeePerformance,
 } from '../controllers/hrControllers.js';
+
+import { searchHRDashboard } from '../controllers/hrSearchController.js';
 const router = express.Router();
 const hrOnly = (req, res, next) => {
   if ((req.user?.role || '').toLowerCase() !== 'hr_manager')
@@ -33,6 +34,7 @@ router.get('/users', getHRUsers);
 router.put('/users/:userId', updateHRUser);
 router.put('/users/:userId/reset-password', resetHRUserPassword);
 router.get('/tasks/my', getHRMyTasks);
+router.get('/search', searchHRDashboard);
 router.post('/tasks/my', createHRMyTask);
 router.get('/tasks/assigned', getHRAssignedTasks);
 router.post('/tasks/assigned', createHRAssignedTask);
@@ -45,6 +47,7 @@ router.get('/leave-requests', getHRLeaveRequests);
 router.put('/leave-requests/:requestId/review', reviewHRLeaveRequest);
 router.get('/wfh-requests', getHRWfhRequests);
 router.put('/wfh-requests/:requestId/review', reviewHRWfhRequest);
-router.get('/notifications', getHRNotifications);
-router.get('/performance', getHREmployeePerformance);
+//router.get('/notifications', getHRNotifications);
+// router.get('/performance', getHREmployeePerformance);
+router.get('/performance', authMiddleware, getEmployeePerformance);
 export default router;

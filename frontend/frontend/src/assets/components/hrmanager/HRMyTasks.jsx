@@ -75,7 +75,7 @@ const getUserId = (candidate) =>
   candidate?.user?.id ||
   '';
 
-export default function HRMyTasks({ user, hr_manager }) {
+export default function HRMyTasks({ user, hr_manager, searchValue = '' }) {
   const accessToken = localStorage.getItem('accessToken');
   const storedUser = getStoredUser();
   const tokenUser = getUserFromAccessToken();
@@ -539,6 +539,61 @@ export default function HRMyTasks({ user, hr_manager }) {
     return assignedToId === currentHrId && assignedById !== currentHrId;
   });
 
+  // Filter both task tables from the HR navbar search. This searches the
+  // already-loaded HR task data, so it does not require another API request.
+  const matchesDashboardSearch = (task) => {
+    const query = String(searchValue || '')
+      .trim()
+      .toLowerCase();
+    if (!query) return true;
+
+    const client =
+      task.client && typeof task.client === 'object'
+        ? task.client
+        : clients.find(
+            (item) => getTaskUserId(item) === getTaskUserId(task.client),
+          );
+    const assignedBy =
+      task.assignedBy && typeof task.assignedBy === 'object'
+        ? task.assignedBy
+        : employees.find(
+            (item) => getTaskUserId(item) === getTaskUserId(task.assignedBy),
+          );
+    const assignedTo =
+      task.assignedTo && typeof task.assignedTo === 'object'
+        ? task.assignedTo
+        : employees.find(
+            (item) => getTaskUserId(item) === getTaskUserId(task.assignedTo),
+          );
+
+    const searchableValues = [
+      task.title,
+      task.status,
+      task.priority,
+      task.remarks,
+      task.issueDate,
+      task.dueDate,
+      client?.name,
+      client?.company,
+      client?.email,
+      assignedBy?.name,
+      assignedBy?.email,
+      assignedTo?.name,
+      assignedTo?.email,
+    ];
+
+    return searchableValues.some((value) =>
+      String(value || '')
+        .toLowerCase()
+        .includes(query),
+    );
+  };
+
+  const filteredMyOpenTasks = myOpenTasks.filter(matchesDashboardSearch);
+  const filteredAssignedToMeTasks = assignedToMeTasks.filter(
+    matchesDashboardSearch,
+  );
+
   return (
     <div className="w-full">
       {error && (
@@ -676,7 +731,7 @@ export default function HRMyTasks({ user, hr_manager }) {
                   Loading your tasks...
                 </td>
               </tr>
-            ) : myOpenTasks.length === 0 ? (
+            ) : filteredMyOpenTasks.length === 0 ? (
               <tr>
                 <td
                   colSpan={7}
@@ -686,7 +741,7 @@ export default function HRMyTasks({ user, hr_manager }) {
                 </td>
               </tr>
             ) : (
-              myOpenTasks.map((task) => (
+              filteredMyOpenTasks.map((task) => (
                 <tr
                   key={task._id}
                   className="border-b border-slate-100 hover:bg-slate-50"
@@ -1011,7 +1066,7 @@ export default function HRMyTasks({ user, hr_manager }) {
                     Loading assigned tasks...
                   </td>
                 </tr>
-              ) : assignedToMeTasks.length === 0 ? (
+              ) : filteredAssignedToMeTasks.length === 0 ? (
                 <tr>
                   <td
                     colSpan={7}
@@ -1021,7 +1076,7 @@ export default function HRMyTasks({ user, hr_manager }) {
                   </td>
                 </tr>
               ) : (
-                assignedToMeTasks.map((task) => {
+                filteredAssignedToMeTasks.map((task) => {
                   const clientId = getTaskUserId(task.client);
                   const client =
                     task.client && typeof task.client === 'object'

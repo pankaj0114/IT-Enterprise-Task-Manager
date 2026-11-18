@@ -10,6 +10,7 @@ import axios from 'axios';
 const API_BASE = (
   import.meta.env.VITE_API_URL || 'http://localhost:5000'
 ).replace(/\/$/, '');
+const HR_API = `${API_BASE}/api/hr`;
 const authConfig = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('accessToken')}` },
 });
@@ -74,6 +75,10 @@ export default function HRAttendance() {
   const [myAttendance, setMyAttendance] = useState([]);
   const [leaveRequests, setLeaveRequests] = useState([]);
   const [wfhRequests, setWfhRequests] = useState([]);
+  const [employeeLeaveRequests, setEmployeeLeaveRequests] = useState([]);
+  const [employeeWfhRequests, setEmployeeWfhRequests] = useState([]);
+  const [loadingEmployeeRequests, setLoadingEmployeeRequests] = useState(false);
+  const [reviewingRequest, setReviewingRequest] = useState('');
   const [loadingEmployees, setLoadingEmployees] = useState(false);
   const [loadingEmployeeCalendar, setLoadingEmployeeCalendar] = useState(false);
   const [loadingMine, setLoadingMine] = useState(false);
@@ -93,7 +98,7 @@ export default function HRAttendance() {
     setLoadingEmployees(true);
     try {
       const { data } = await axios.get(
-        `${API_BASE}/api/hr/attendance/employees`,
+        `${HR_API}/attendance/employees`,
         authConfig(),
       );
       const list = Array.isArray(data?.employees) ? data.employees : [];
@@ -123,7 +128,7 @@ export default function HRAttendance() {
     setLoadingEmployeeCalendar(true);
     try {
       const { data } = await axios.get(
-        `${API_BASE}/api/hr/attendance/employee/${selectedEmployee}`,
+        `${HR_API}/attendance/employee/${selectedEmployee}`,
         { ...authConfig(), params: { month, year } },
       );
       if (requestId !== requestIdRef.current) return;
@@ -166,6 +171,77 @@ export default function HRAttendance() {
     }
   }, [monthParam]);
 
+  // Employee requests that HR must review. These use the HR-manager routes,
+  // while the existing /api/attendance/my endpoint remains for HR's own requests.
+  const fetchEmployeeRequests = useCallback(async () => {
+    setLoadingEmployeeRequests(true);
+    try {
+      const [leaveRes, wfhRes] = await Promise.all([
+        axios.get(`${HR_API}/leave-requests`, authConfig()),
+        axios.get(`${HR_API}/wfh-requests`, authConfig()),
+      ]);
+
+      // This review queue is strictly for employee requests. HR's own requests
+      // remain visible only in the My Attendance section and are admin-reviewed.
+      setEmployeeLeaveRequests(
+        (Array.isArray(leaveRes.data?.requests)
+          ? leaveRes.data.requests
+          : []
+        ).filter(
+          (request) =>
+            String(request.employee?.role || '').toLowerCase() === 'employee',
+        ),
+      );
+      setEmployeeWfhRequests(
+        (Array.isArray(wfhRes.data?.requests)
+          ? wfhRes.data.requests
+          : []
+        ).filter(
+          (request) =>
+            String(request.employee?.role || '').toLowerCase() === 'employee',
+        ),
+      );
+    } catch (e) {
+      console.error('FETCH EMPLOYEE REQUESTS ERROR:', e);
+      setError(
+        e.response?.data?.message ||
+          'Could not load employee leave and WFH requests.',
+      );
+    } finally {
+      setLoadingEmployeeRequests(false);
+    }
+  }, []);
+
+  const reviewEmployeeRequest = async (type, requestId, action) => {
+    if (!requestId) return;
+
+    const key = `${type}-${requestId}`;
+    setReviewingRequest(key);
+    setError('');
+    setSuccess('');
+
+    try {
+      const path = type === 'LEAVE' ? 'leave-requests' : 'wfh-requests';
+      const { data } = await axios.put(
+        `${HR_API}/${path}/${requestId}/review`,
+        { action },
+        authConfig(),
+      );
+
+      setSuccess(
+        data?.message ||
+          `${type === 'LEAVE' ? 'Leave' : 'WFH'} request ${action === 'approve' ? 'approved' : 'rejected'} successfully.`,
+      );
+
+      await Promise.all([fetchEmployeeRequests(), fetchEmployeeAttendance()]);
+    } catch (e) {
+      console.error('REVIEW EMPLOYEE REQUEST ERROR:', e);
+      setError(e.response?.data?.message || 'Unable to review this request.');
+    } finally {
+      setReviewingRequest('');
+    }
+  };
+
   useEffect(() => {
     fetchEmployees();
   }, [fetchEmployees]);
@@ -175,6 +251,9 @@ export default function HRAttendance() {
   useEffect(() => {
     fetchMyAttendance();
   }, [fetchMyAttendance]);
+  useEffect(() => {
+    fetchEmployeeRequests();
+  }, [fetchEmployeeRequests]);
 
   const employeeMap = useMemo(
     () =>
@@ -375,8 +454,8 @@ export default function HRAttendance() {
       <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <h1 className="text-2xl font-bold text-slate-900">HR Attendance</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Review employee attendance and manage your own daily attendance, WFH,
-          and leave requests.
+          Review employee attendance and employee requests. Your own WFH and
+          leave requests are sent to an admin for approval.
         </p>
         <div className="mt-4 flex flex-wrap gap-2">
           <button
@@ -385,6 +464,44 @@ export default function HRAttendance() {
             onClick={() => setSection('employees')}
           >
             Employee Attendance
+          </button>
+          <button
+            type="button"
+            className={tabClass('leave')}
+            onClick={() => setSection('leave')}
+          >
+            Leave Requests
+            {employeeLeaveRequests.filter(
+              (r) => String(r.status || 'PENDING').toUpperCase() === 'PENDING',
+            ).length > 0 && (
+              <span className="ml-2 rounded-full bg-rose-500 px-2 py-0.5 text-xs text-white">
+                {
+                  employeeLeaveRequests.filter(
+                    (r) =>
+                      String(r.status || 'PENDING').toUpperCase() === 'PENDING',
+                  ).length
+                }
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            className={tabClass('wfh')}
+            onClick={() => setSection('wfh')}
+          >
+            WFH Requests
+            {employeeWfhRequests.filter(
+              (r) => String(r.status || 'PENDING').toUpperCase() === 'PENDING',
+            ).length > 0 && (
+              <span className="ml-2 rounded-full bg-rose-500 px-2 py-0.5 text-xs text-white">
+                {
+                  employeeWfhRequests.filter(
+                    (r) =>
+                      String(r.status || 'PENDING').toUpperCase() === 'PENDING',
+                  ).length
+                }
+              </span>
+            )}
           </button>
           <button
             type="button"
@@ -446,7 +563,11 @@ export default function HRAttendance() {
         <button
           type="button"
           onClick={() =>
-            Promise.all([fetchEmployeeAttendance(), fetchMyAttendance()])
+            Promise.all([
+              fetchEmployeeAttendance(),
+              fetchMyAttendance(),
+              fetchEmployeeRequests(),
+            ])
           }
           className="h-10 rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50"
         >
@@ -559,6 +680,30 @@ export default function HRAttendance() {
             )}
           </div>
         </>
+      )}
+
+      {section === 'leave' && (
+        <EmployeeRequestReview
+          title="Pending Leave Requests"
+          description="Review employee leave requests before approving or rejecting them."
+          type="LEAVE"
+          requests={employeeLeaveRequests}
+          loading={loadingEmployeeRequests}
+          reviewingRequest={reviewingRequest}
+          onReview={reviewEmployeeRequest}
+        />
+      )}
+
+      {section === 'wfh' && (
+        <EmployeeRequestReview
+          title="Pending WFH Requests"
+          description="Review employee work-from-home requests before approving or rejecting them."
+          type="WFH"
+          requests={employeeWfhRequests}
+          loading={loadingEmployeeRequests}
+          reviewingRequest={reviewingRequest}
+          onReview={reviewEmployeeRequest}
+        />
       )}
 
       {section === 'mine' && (
@@ -741,6 +886,131 @@ export default function HRAttendance() {
         </>
       )}
     </section>
+  );
+}
+
+function EmployeeRequestReview({
+  title,
+  description,
+  type,
+  requests,
+  loading,
+  reviewingRequest,
+  onReview,
+}) {
+  const pendingRequests = requests.filter(
+    (request) =>
+      String(request.status || 'PENDING').toUpperCase() === 'PENDING',
+  );
+
+  const formatRequestDate = (value) => {
+    if (!value) return '—';
+    return formatDate(value);
+  };
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div className="border-b border-slate-200 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold text-slate-900">{title}</h2>
+            <p className="mt-1 text-sm text-slate-500">{description}</p>
+          </div>
+          <span className="rounded-full bg-amber-50 px-3 py-1 text-sm font-semibold text-amber-700">
+            {pendingRequests.length} pending
+          </span>
+        </div>
+      </div>
+
+      {loading ? (
+        <p className="p-8 text-center text-sm text-slate-500">
+          Loading requests…
+        </p>
+      ) : pendingRequests.length === 0 ? (
+        <p className="p-10 text-center text-sm text-slate-500">
+          No pending {type === 'LEAVE' ? 'leave' : 'WFH'} requests.
+        </p>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-190 text-left">
+            <thead className="bg-slate-50">
+              <tr>
+                <th className="px-6 py-4 text-sm font-semibold text-slate-800">
+                  Employee
+                </th>
+                <th className="px-6 py-4 text-sm font-semibold text-slate-800">
+                  Date
+                </th>
+                <th className="px-6 py-4 text-sm font-semibold text-slate-800">
+                  Reason
+                </th>
+                <th className="px-6 py-4 text-sm font-semibold text-slate-800">
+                  Action
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {pendingRequests.map((request) => {
+                const employee = request.employee || {};
+                const employeeName =
+                  employee.name || request.employeeName || 'Employee';
+                const employeeEmail = employee.email || request.email || '';
+                const requestKey = `${type}-${request._id}`;
+                const isReviewing = reviewingRequest === requestKey;
+
+                return (
+                  <tr key={request._id} className="align-middle">
+                    <td className="px-6 py-5">
+                      <p className="font-medium text-slate-900">
+                        {employeeName}
+                      </p>
+                      {employeeEmail && (
+                        <p className="mt-0.5 text-sm text-slate-500">
+                          {employeeEmail}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-6 py-5 text-sm text-slate-700">
+                      <span>{formatRequestDate(request.startDate)}</span>
+                      {request.endDate &&
+                        String(request.endDate).slice(0, 10) !==
+                          String(request.startDate || '').slice(0, 10) && (
+                          <span className="block text-slate-500">
+                            To {formatRequestDate(request.endDate)}
+                          </span>
+                        )}
+                    </td>
+                    <td className="max-w-sm whitespace-pre-wrap px-6 py-5 text-sm text-slate-600">
+                      {request.reason || 'No reason provided.'}
+                    </td>
+                    <td className="px-6 py-5">
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!!reviewingRequest}
+                          onClick={() => onReview(type, request._id, 'approve')}
+                          className="rounded-lg bg-green-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-green-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isReviewing ? 'Saving…' : 'Approve'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!!reviewingRequest}
+                          onClick={() => onReview(type, request._id, 'reject')}
+                          className="rounded-lg bg-rose-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isReviewing ? 'Saving…' : 'Reject'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }
 
