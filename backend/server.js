@@ -17,6 +17,7 @@ import taskRoutes from './routes/taskRoutes.js';
 import clientRoutes from './routes/clientRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
+import performanceSheetRoutes from './routes/performanceSheetRoutes.js';
 //import hrManagerRoutes from './routes/hrManagerRoutes.js';
 import hrRoutes from './routes/hrRoutes.js';
 
@@ -121,6 +122,7 @@ app.use('/api/clients', clientRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/attendance', attendanceRoutes);
+app.use('/api/performance-sheets', performanceSheetRoutes);
 app.use('/api/hr', hrRoutes);
 
 app.use('/api/admin/attendance', adminAttendanceRoutes);

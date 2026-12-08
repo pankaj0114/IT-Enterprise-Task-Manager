@@ -71,7 +71,7 @@ export const getEmployees = async (req, res) => {
   try {
     const employees = await User.find({
       role: { $in: ['employee', 'hr_manager'] },
-    }).select('name email dateOfJoining');
+    }).select('name email dateOfJoining role isActive');
 
     res.status(200).json(employees);
   } catch (error) {

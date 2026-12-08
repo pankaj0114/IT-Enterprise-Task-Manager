@@ -8,6 +8,7 @@ import MyTasks from '../components/admin/MyTasks';
 import AssignedTasks from '../components/admin/AssignedTasks';
 import AdminAttendance from '../components/admin/AdminAttendance';
 import AdminNavbar from '../components/admin/AdminNavbar';
+import AdminMonthlySheet from '../components/admin/AdminMonthlySheet';
 
 import { io } from 'socket.io-client';
 
@@ -74,6 +75,7 @@ const AdminDashboard = () => {
       'attendance',
       'employeePerformance',
       'notifications',
+      'monthlySheet',
     ];
 
     return validTabs.includes(savedTab) ? savedTab : 'myTasks';
@@ -1704,6 +1706,7 @@ const AdminDashboard = () => {
             label: 'User Registration',
             icon: '👤',
           },
+          { id: 'monthlySheet', label: 'Monthly Sheet', icon: '📊' },
           { id: 'clients', label: 'Clients', icon: '👥' },
           { id: 'allTasks', label: 'All Tasks', icon: '▤' },
           { id: 'attendance', label: 'Attendance', icon: '▦' },
@@ -2003,6 +2006,19 @@ const AdminDashboard = () => {
 
           <button
             type="button"
+            onClick={() => handleTabChange('monthlySheet')}
+            className={`flex w-full items-center justify-center gap-3 rounded-lg px-3 py-3 text-left transition lg:justify-start lg:px-4 ${
+              activeTab === 'monthlySheet'
+                ? 'bg-blue-600 text-white'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            <span className="text-lg">📑</span>
+            <span className="hidden lg:inline">Monthly Sheet</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => handleTabChange('employeePerformance')}
             className={`
     mt-2
@@ -2079,6 +2095,8 @@ const AdminDashboard = () => {
         {activeTab === 'attendance' && (
           <AdminAttendance refreshKey={attendanceRefreshKey} />
         )}
+
+        {activeTab === 'monthlySheet' && <AdminMonthlySheet />}
 
         {activeTab === 'assignedTasks' && (
           <AssignedTasks
