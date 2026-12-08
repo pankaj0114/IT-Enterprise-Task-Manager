@@ -107,10 +107,21 @@ export default function AdminAttendance({ refreshKey = 0 }) {
     try {
       const response = await axios.get(
         `${API_BASE}/api/admin/attendance/employees`,
-        authConfig(),
+        {
+          ...authConfig(),
+          // The backend should include both regular employees and HR managers
+          // for the Admin attendance screen.
+          params: { includeHrManagers: true },
+        },
       );
 
-      const list = response.data?.employees || [];
+      // Accept the standard { employees: [...] } response and avoid silently
+      // dropping users if the API returns the array directly.
+      const list = Array.isArray(response.data)
+        ? response.data
+        : Array.isArray(response.data?.employees)
+          ? response.data.employees
+          : [];
 
       setEmployees(list);
 
@@ -475,7 +486,14 @@ export default function AdminAttendance({ refreshKey = 0 }) {
                 >
                   {employees.map((employee) => (
                     <option key={employee._id} value={employee._id}>
-                      {employee.name}
+                      {employee.name || employee.fullName || employee.email}
+                      {['hr_manager', 'hr manager', 'hr-manager'].includes(
+                        String(employee.role || employee.userRole || '')
+                          .trim()
+                          .toLowerCase(),
+                      )
+                        ? ' (HR Manager)'
+                        : ''}
                     </option>
                   ))}
                 </select>

@@ -70,7 +70,7 @@ export const registerEmployee = async (req, res) => {
 export const getEmployees = async (req, res) => {
   try {
     const employees = await User.find({
-      role: 'employee',
+      role: { $in: ['employee', 'hr_manager'] },
     }).select('name email dateOfJoining');
 
     res.status(200).json(employees);
@@ -327,7 +327,7 @@ export const getEmployeePerformance = async (req, res) => {
 
     // Get all employees
     const employees = await User.find({
-      role: 'employee',
+      role: { $in: ['employee', 'hr_manager'] },
     }).select('_id name email');
 
     const employeeIds = employees.map((employee) => employee._id);

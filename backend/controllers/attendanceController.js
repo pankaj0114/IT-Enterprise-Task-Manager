@@ -691,9 +691,9 @@ GET ALL EMPLOYEES + ATTENDANCE SUMMARY
 export const getAttendanceEmployees = async (req, res) => {
   try {
     const employees = await User.find({
-      role: 'employee',
+      role: { $in: ['employee', 'hr_manager'] },
     })
-      .select('_id name email')
+      .select('_id name email role')
       .sort({ name: 1 });
 
     return res.json({
@@ -749,8 +749,8 @@ export const getEmployeeMonthlyAttendance = async (req, res) => {
 
     const employee = await User.findOne({
       _id: employeeId,
-      role: 'employee',
-    }).select('_id name email');
+      role: { $in: ['employee', 'hr_manager'] },
+    }).select('_id name email role');
 
     if (!employee) {
       return res.status(404).json({
@@ -859,7 +859,7 @@ export const adminSetAttendance = async (req, res) => {
 
     const employee = await User.findOne({
       _id: employeeId,
-      role: 'employee',
+      role: { $in: ['employee', 'hr_manager'] },
     });
 
     if (!employee) {
